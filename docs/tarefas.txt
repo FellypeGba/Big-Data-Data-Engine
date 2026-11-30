@@ -1,0 +1,13 @@
+Lista de Tarefas para semprem executadas no Redis
+
+D1: Estrutura física: Como a leitura (A320, 10h, temp = 27.9) fica armazenada? Mostre a página, o documento, a codificação ou o arquivo em que ela está
+
+D2:Escrita e durabilidade	Qual log protege a escrita? Mostre o log crescendo, derrube o processo (kill -9) e mostre a recuperação.
+
+D3:Concorrência e versões	Reproduza o cenário das sessões A e B (27.9 → 28.4): o que B vê, onde fica a versão antiga, o que acontece com dois escritores.
+
+D4:Limpeza	Quem remove o que ficou velho (VACUUM, eviction, compactação, nada)? Mostre o "antes" e o "depois" com números.
+
+D5:Posição RUM	Meça pelo menos uma amplificação (bytes gravados por update, espaço em disco ÷ tamanho lógico, páginas lidas por consulta) e posicione o engine no triângulo, justificando.
+
+D6:Uma extensão	Escolha séries temporais, busca textual ou vetorial. Onde o índice mora? Ele é atualizado junto com o dado? (Teste: grave e busque imediatamente.)

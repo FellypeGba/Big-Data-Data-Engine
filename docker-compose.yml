@@ -1,0 +1,50 @@
+# Ambiente Redis
+# Uso:  docker compose run --rm tarefa1
+# (sobe o Redis automaticamente, roda a demonstração e salva a saída em ./saida)
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: redis-bigdata
+    # Persistência ligada nos dois modos:
+    #   RDB  -> foto (snapshot) do banco em dump.rdb (aqui: a cada 60s se houver 1 mudança)
+    #   AOF  -> log de cada comando de escrita em appendonlydir/
+    # rdbcompression no: deixa os valores legíveis dentro do dump.rdb (só para a demonstração)
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --save 60 1
+      --rdbcompression no
+      --dir /data
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./dados:/data          # dump.rdb e appendonlydir/ aparecem nesta pasta do seu PC
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  tarefa1:
+    image: redis:7.4-alpine   # mesma imagem, usada só como "cliente" (redis-cli, od, etc.)
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./dados:/data:ro       # lê os arquivos que o servidor grava
+      - ./saida:/saida         # a saída completa vai para ./saida/tarefa1.txt
+    # tr -d '\r' evita problemas se o script for salvo com quebra de linha do Windows
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/tarefa1.sh | sh 2>&1 | tee /saida/tarefa1.txt"]
+
+  benchmark: #benchmark do Redis que serve para medir o desempenho do Redis em diferentes cenários de carga
+    image: redis:7.4-alpine
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./saida:/saida
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/benchmark.sh | sh 2>&1 | tee /saida/benchmark.txt"]
