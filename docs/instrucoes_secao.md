@@ -38,7 +38,14 @@ Cada documento de saida na pasta **saida** do repositório.
 | 6 | `WATCH`, `MULTI`, `SET`, `EXEC` | `WATCH` detecta que a chave mudou e cancela a transação concorrente; após reler o valor, o cliente tenta novamente sem perder a atualização |
 
 ## Tarefa 4
-A Fazer
+| Seção | Comandos/arquivos | O que evidencia |
+|---|---|---|
+| 0 | `CONFIG GET`, `appendonly yes`, `auto-aof-rewrite-percentage 0` | A demonstração usa uma instância própria do Redis com AOF ligado e reescrita automática desativada para controlar os testes |
+| 1 | `HSET`, `DBSIZE`, `MEMORY USAGE`, tamanho do AOF | Sobrescrever 10.000 vezes mantém a mesma chave e o mesmo uso de memória, mas acumula as versões antigas no log AOF |
+| 2 | `BGREWRITEAOF`, `INFO persistence`, arquivos do AOF | A reescrita compacta o AOF, removendo versões antigas do log sem alterar o dado atual |
+| 3 | `TTL`, `INFO stats`, `INFO keyspace` | O ciclo ativo de expiração remove chaves vencidas mesmo sem acessos de clientes |
+| 4 | `CONFIG SET maxmemory`, `CONFIG SET maxmemory-policy allkeys-lru`, `evicted_keys` | Ao atingir o limite de memória, a política LRU descarta chaves para liberar espaço |
+| 5 | resumo de `VACUUM`, `BGREWRITEAOF`, TTL e eviction | Compara os mecanismos: Redis não faz VACUUM de versões na memória; reescreve o AOF, expira chaves e aplica eviction conforme a política |
 
 ## Tarefa 5
 A Fazer
