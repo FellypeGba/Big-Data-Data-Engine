@@ -48,7 +48,14 @@ Cada documento de saida na pasta **saida** do repositório.
 | 5 | resumo de `VACUUM`, `BGREWRITEAOF`, TTL e eviction | Compara os mecanismos: Redis não faz VACUUM de versões na memória; reescreve o AOF, expira chaves e aplica eviction conforme a política |
 
 ## Tarefa 5
-A Fazer
+| Seção | Comandos/arquivos | O que evidencia |
+|---|---|---|
+| 0 | `CONFIG GET`, `appendonly yes`, `save ""`, `auto-aof-rewrite-percentage 0` | A demonstração usa uma instância própria do Redis com AOF ligado, RDB automático desligado e reescrita automática desativada |
+| 1 | `HSET`, tamanho do AOF, `BGSAVE`, `dump.rdb` | Mede amplificação de escrita: o AOF acrescenta os comandos ao log, enquanto cada snapshot RDB grava o banco inteiro |
+| 2 | `MEMORY USAGE`, `used_memory`, `BGSAVE`, `BGREWRITEAOF`, `OBJECT ENCODING` | Compara RAM, RDB e AOF com o tamanho lógico dos dados, antes e depois da compactação do AOF |
+| 3 | `CONFIG SET hash-max-listpack-entries`, `OBJECT ENCODING` | Compara `listpack` e `hashtable`: o primeiro economiza espaço, enquanto o segundo usa mais RAM para acesso mais rápido |
+| 4 | `HGET`, `keyspace_hits`, `/proc/PID/io` | Mede as leituras de disco por consulta; como os dados estão na RAM, a demonstração espera zero bytes lidos do disco |
+| 5 | métricas de leitura, escrita e espaço | Posiciona o Redis no triângulo RUM: próximo ao lado R-U e distante do vértice M, pois otimiza leitura e atualização com custo de espaço |
 
 ## Tarefa 6
 A Fazer
