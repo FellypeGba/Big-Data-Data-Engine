@@ -12,9 +12,9 @@ Esse projeto tem como função apresentar uma análise da tecnologia **Redis** c
 
 ## Entregáveis  
 Este projeto contempla três entregáveis:  
-- Código Reprodutível através de Docker, presente na pasta **scripts**;  
-- Saídas reais da execução na pasta **saidas**, que são escritas pelo código;
-- Relatório do processo de produção do código e resultados, na pasta **docs**;
+- Código Reprodutível através de Docker, presente na pasta **`/scripts`**;  
+- Saídas reais da execução na pasta **`/saida`**, que são escritas pelo código;
+- Relatório do processo de produção do código e resultados, na pasta **`/docs`**;
 
 ## Estrutura
 

@@ -17,7 +17,14 @@ Cada documento de saida na pasta **saida** do repositório.
 | `benchmark.sh` | `io-threads`, `redis-benchmark` | Benchmark de comandos, separado da demonstração D1 |
 
 ## Tarefa 2
-A fazer
+| Seção | Comandos/arquivos | O que evidencia |
+|---|---|---|
+| 0 | `INFO server`, `CONFIG GET`, `appendonly yes`, `appendfsync everysec`, `save ""` | A demonstração usa uma instância própria do Redis com o AOF ligado e o RDB desligado |
+| 1 | `INFO persistence`, `cat` do manifesto, `ls -l` | O AOF (`appendonly.aof.1.incr.aof`) é o log que protege as escritas; o manifesto relaciona os arquivos base e incremental |
+| 2 | `HSET`, `DBSIZE`, `INFO persistence`, `tail` | O log incremental cresce a cada lote de escritas e registra os comandos no formato RESP |
+| 3 | `DBSIZE`, `HGETALL`, `INFO persistence` | O estado do banco antes da queda e a confirmação de que o AOF está sendo gravado sem erro |
+| 4 | `kill -9`, `ps`, `redis-check-aof`, `ls -l` | A queda abrupta interrompe o processo sem desligamento limpo, mas mantém o AOF no disco e permite verificar sua integridade |
+| 5 | novo `redis-server`, `INFO server`, `grep`, `DBSIZE`, `HGETALL` | O novo processo reexecuta o AOF, recupera as chaves e confirma que nenhuma escrita registrada foi perdida |
 
 ## Tarefa 3
 A fazer
