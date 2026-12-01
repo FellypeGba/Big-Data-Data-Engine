@@ -1,6 +1,6 @@
 # Projeto de Análise de Data Engine para Redis  
 
-Esse projeto tem como função apresentar uma análise da tecnologia **Redis** como uma Data Engine, mostrando com saídas reais o funcionamento dele em diversos as aspectos
+Este projeto serve como atividade prática da disciplina de Big Data e tem como função apresentar uma análise da tecnologia **Redis** como uma Data Engine, mostrando com saídas reais o funcionamento dele em diversos as aspectos.
 
 ## Demonstrações:
 ### 1. Estrutura física  	

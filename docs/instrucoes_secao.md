@@ -27,7 +27,15 @@ Cada documento de saida na pasta **saida** do repositório.
 | 5 | novo `redis-server`, `INFO server`, `grep`, `DBSIZE`, `HGETALL` | O novo processo reexecuta o AOF, recupera as chaves e confirma que nenhuma escrita registrada foi perdida |
 
 ## Tarefa 3
-A fazer
+| Seção | Comandos/arquivos | O que evidencia |
+|---|---|---|
+| 0 | `INFO server`, `CONFIG GET io-threads`, `appendonly no`, `save ""` | A demonstração usa uma instância própria do Redis, com um único atendente e snapshots feitos sob demanda |
+| 1 | `HSET`, `HGET`, `HGETALL` | Clientes diferentes veem imediatamente o mesmo valor na memória; uma nova escrita substitui o valor anterior |
+| 2 | `BGSAVE`, `INFO persistence`, `snapshot-1.rdb`, `snapshot-2.rdb` | A memória mantém apenas o valor atual, enquanto cada snapshot em disco preserva o estado registrado naquele momento |
+| 3 | `GET`, `SET` | Dois escritores que leem, calculam e escrevem separadamente podem sobrescrever um ao outro; o resultado fica 11 em vez de 12 |
+| 4 | `INCR` em paralelo | Um comando atômico combina leitura e escrita, evitando a atualização perdida; duas sequências de 5000 incrementos resultam em 10000 |
+| 5 | `MULTI`, `HSET`, `EXEC` | Os comandos da transação ficam na fila até `EXEC`; os outros clientes veem os valores antigos até a execução conjunta |
+| 6 | `WATCH`, `MULTI`, `SET`, `EXEC` | `WATCH` detecta que a chave mudou e cancela a transação concorrente; após reler o valor, o cliente tenta novamente sem perder a atualização |
 
 ## Tarefa 4
 A Fazer
