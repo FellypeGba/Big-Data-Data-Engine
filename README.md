@@ -12,9 +12,46 @@ Esse projeto tem como função apresentar uma análise da tecnologia **Redis** c
 
 ## Entregáveis  
 Este projeto contempla três entregáveis:  
-- Código Reprodutível através de Docker, presente na pasta **src**;  
-- Saídas reais da execução na pasta **output**;
+- Código Reprodutível através de Docker, presente na pasta **scripts**;  
+- Saídas reais da execução na pasta **saidas**, que são escritas pelo código;
 - Relatório do processo de produção do código e resultados, na pasta **docs**;
 
+## Estrutura
+
+```
+.
+├── docker-compose.yml
+├── scripts/
+│   ├── executar_tarefas.sh # executor sequencial das tarefas disponíveis
+│   ├── tarefa1.sh      # demonstração D1: estrutura física
+│   └── benchmark.sh    # benchmark separado das tarefas
+├── dados/              # criada pelo Docker: dump.rdb e appendonlydir/ (arquivos reais do Redis)
+└── saida/              # criada pelo Docker: arquivos com a saída dos scripts
+```
+
 ## Como Rodar
-*ainda a fazer*
+
+```bash
+docker compose run --rm tarefas
+```
+
+Na primeira vez o Docker baixa a imagem. Depois ele sobe o servidor Redis, espera ficar saudável e executa em sequência os scripts `tarefa1.sh` a `tarefa6.sh` que estiverem presentes. A saída de cada script fica em `saida/tarefaN.txt`. Tarefas sem script são indicadas como pendentes e ignoradas; assim, novas tarefas podem ser adicionadas sem alterar o executor.
+
+O benchmark, que não faz parte das seis tarefas, é executado separadamente:
+
+```bash
+docker compose run --rm benchmark
+```
+
+Essa execução salva a saída em `saida/benchmark.txt`.
+
+## Outros comandos úteis
+
+```bash
+docker compose exec redis redis-cli          #explorar o banco à mão
+docker compose logs redis                    # logs do servidor (mostra os saves em disco)
+docker compose down                          # desligar tudo
+```
+
+## Explorando Cada Seção
+Na pasta **docs** existe um documento de **[instrucoes](docs/instrucoes_secao.md)** de instruções detalhadas para entedimento das seções de cada uma das demonstrações do projeto.  
