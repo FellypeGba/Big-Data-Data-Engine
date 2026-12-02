@@ -2,7 +2,7 @@
 
 Este projeto serve como atividade prática da disciplina de Big Data e tem como função apresentar uma análise da tecnologia **Redis** como uma Data Engine, mostrando com saídas reais o funcionamento dele em diversos as aspectos.
 
-## Demonstrações:
+## Demonstrações Disponíveis:
 ### 1. Estrutura física  	
 ### 2. Escrita e durabilidade  
 ### 3. Concorrência e versões  
@@ -24,8 +24,12 @@ Este projeto contempla três entregáveis:
 ├── scripts/
 │   ├── executar_tarefas.sh # executor sequencial das tarefas disponíveis
 │   ├── tarefa1.sh      # demonstração D1: estrutura física
-│   └── benchmark.sh    # benchmark separado das tarefas
-├── dados/              # criada pelo Docker: dump.rdb e appendonlydir/ (arquivos reais do Redis)
+│   ├── tarefa2.sh      # demonstração D2: escrita e durabilidade
+│   ├── tarefa3.sh      # demonstração D3: concorrência e versões
+│   ├── tarefa4.sh      # demonstração D4: limpeza
+│   ├── tarefa5.sh      # demonstração D5: posição RUM
+│   └── tarefa6.sh      # demonstração D6: extensão
+├── dados/              # criada pelo Docker: dump.rdb e appendonlydir/ (arquivos do Redis)
 └── saida/              # criada pelo Docker: arquivos com a saída dos scripts
 ```
 

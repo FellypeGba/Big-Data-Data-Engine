@@ -1,7 +1,7 @@
 # Redis — Data Engine (Big Data)
 
 Documento que relata com detalhes cada objetivo das saídas das demonstrações feitas pelos scripts.  
-Cada documento de saida na pasta **saida** do repositório.
+Cada documento de saida fica na pasta **saida** do repositório.
 
 # O que cada seção mostra
 
