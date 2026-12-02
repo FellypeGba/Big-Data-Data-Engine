@@ -38,13 +38,3 @@ services:
       - ./saida:/saida
     # Remove CRLF antes de iniciar o executor em ambientes Windows.
     entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/executar_tarefas.sh | sh"]
-
-  benchmark: # Benchmark separado das seis tarefas
-    image: redis:7.4-alpine
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./scripts:/scripts:ro
-      - ./saida:/saida
-    entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/benchmark.sh | sh 2>&1 | tee /saida/benchmark.txt"]

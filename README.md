@@ -37,14 +37,6 @@ docker compose run --rm tarefas
 
 Na primeira vez o Docker baixa a imagem. Depois ele sobe o servidor Redis, espera ficar saudável e executa em sequência os scripts `tarefa1.sh` a `tarefa6.sh` que estiverem presentes. A saída de cada script fica em `saida/tarefaN.txt`. Tarefas sem script são indicadas como pendentes e ignoradas; assim, novas tarefas podem ser adicionadas sem alterar o executor.
 
-O benchmark, que não faz parte das seis tarefas, é executado separadamente:
-
-```bash
-docker compose run --rm benchmark
-```
-
-Essa execução salva a saída em `saida/benchmark.txt`.
-
 ## Outros comandos úteis
 
 ```bash
