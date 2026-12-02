@@ -1,0 +1,204 @@
+
+==================================================================
+ 0. SUBINDO O SERVIDOR (snapshots só quando o script pedir)
+==================================================================
+redis> INFO server   (trecho)
+redis_version:7.4.12
+process_id:269
+tcp_port:6381
+
+redis> CONFIG GET io-threads    (um único atendente executa os comandos)
+io-threads
+1
+
+
+==================================================================
+ 1. O QUE UM VÊ, O OUTRO VÊ? -> sim, imediatamente (um quadro só)
+==================================================================
+[cliente A] redis> HSET leitura:A320:10h sensor A320 hora 10h temp 27.9
+3
+
+[cliente B] redis> HGET leitura:A320:10h temp
+27.9
+
+[cliente A] redis> HSET leitura:A320:10h temp 28.0
+0
+
+[cliente B] redis> HGET leitura:A320:10h temp
+28.0
+
+---- FOTO 19:03:47 — depois das escritas de A ----
+  cliente A vê: sensor A320 hora 10h temp 28.0 
+  cliente B vê: sensor A320 hora 10h temp 28.0 
+
+
+==================================================================
+ 2. ONDE FICA A VERSÃO ANTIGA? -> na memória, em lugar nenhum
+==================================================================
+[cliente A] redis> HSET leitura:A320:10h temp 27.9
+0
+
+$ BGSAVE -> /saida/tarefa3/snapshot-1.rdb
+redis> INFO persistence   (trecho)
+rdb_changes_since_last_save:0
+rdb_last_bgsave_status:ok
+rdb_last_cow_size:299008
+
+---- FOTO 19:03:47 — momento do snapshot-1 ----
+  cliente A vê: sensor A320 hora 10h temp 27.9 
+  cliente B vê: sensor A320 hora 10h temp 27.9 
+
+[cliente A] redis> HSET leitura:A320:10h temp 28.4
+0
+
+---- FOTO 19:03:47 — depois de sobrescrever temp ----
+  cliente A vê: sensor A320 hora 10h temp 28.4 
+  cliente B vê: sensor A320 hora 10h temp 28.4 
+
+A memória só tem um valor por campo: o novo apagou o antigo no próprio lugar.
+[cliente B] redis> HGET leitura:A320:10h temp
+28.4
+
+Comparando o quadro (memória) com a foto em disco:
+  memória agora ......... temp = 28.4
+  snapshot-1.rdb ........ 
+
+redis> INFO persistence   (trecho)
+rdb_changes_since_last_save:1
+
+(1 mudança desde a foto: a versão 27.9 só existe no arquivo do snapshot)
+
+$ BGSAVE -> /saida/tarefa3/snapshot-2.rdb
+redis> INFO persistence   (trecho)
+rdb_changes_since_last_save:0
+rdb_last_bgsave_status:ok
+rdb_last_cow_size:282624
+
+$ ls -l /saida/tarefa3/*.rdb
+-rw-r--r--    1 root     root           157 Dec  2 19:03 /saida/tarefa3/snapshot-1.rdb
+-rw-r--r--    1 root     root           157 Dec  2 19:03 /saida/tarefa3/snapshot-2.rdb
+
+Conteúdo legível de cada foto:
+  snapshot-1.rdb: 
+  snapshot-2.rdb: 
+
+
+==================================================================
+ 3. DOIS ESCRITORES SEM ENVELOPE: atualização perdida
+==================================================================
+Cada cliente quer somar +1 em 'leituras:total' fazendo LER -> calcular -> ESCREVER.
+O atendente executa um pedido por vez, mas os pedidos dos dois se intercalam:
+
+[cliente A] redis> SET leituras:total 10
+OK
+
+[cliente A] GET leituras:total -> 10
+[cliente B] GET leituras:total -> 10
+[cliente A] SET leituras:total 11
+[cliente B] SET leituras:total 11
+
+[cliente B] redis> GET leituras:total
+11
+
+Esperado 12, ficou 11: a escrita de A foi sobrescrita (last write wins).
+
+
+==================================================================
+ 4. DOIS ESCRITORES COM UM ÚNICO PEDIDO: INCR (ler e escrever num só comando)
+==================================================================
+[cliente A] redis> SET leituras:total 0
+OK
+
+$ dois clientes em paralelo, 5000 INCR cada
+[cliente B] redis> GET leituras:total
+10000
+
+10000 exatos: o atendente nunca executa dois pedidos ao mesmo tempo.
+
+
+==================================================================
+ 5. O ENVELOPE: MULTI ... EXEC
+==================================================================
+---- FOTO 19:03:47 — antes do envelope ----
+  cliente A vê: sensor A320 hora 10h temp 28.4 
+  cliente B vê: sensor A320 hora 10h temp 28.4 
+
+[cliente A, mesma conexão] redis> MULTI
+[cliente A, mesma conexão] redis> HSET leitura:A320:10h temp 29.1
+[cliente A, mesma conexão] redis> HSET leitura:A320:10h hora 11h
+  respostas recebidas por A até agora:
+    OK
+    QUEUED
+    QUEUED
+
+Enquanto o envelope de A está aberto, B lê o quadro:
+[cliente B] redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+28.4
+
+B ainda vê o valor antigo: os pedidos de A estão só na fila (QUEUED), nada foi executado.
+
+[cliente A, mesma conexão] redis> EXEC
+  respostas recebidas por A até agora:
+    OK
+    QUEUED
+    QUEUED
+    0
+    0
+
+---- FOTO 19:03:49 — depois do EXEC ----
+  cliente A vê: sensor A320 hora 11h temp 29.1 
+  cliente B vê: sensor A320 hora 11h temp 29.1 
+
+Os dois campos mudaram juntos, num único passo do atendente.
+
+
+==================================================================
+ 6. DOIS ESCRITORES COM ENVELOPE VIGIADO: WATCH + MULTI/EXEC
+==================================================================
+[cliente A] redis> SET leituras:total 10
+OK
+
+[cliente A, mesma conexão] redis> WATCH leituras:total
+[cliente A, mesma conexão] redis> GET leituras:total
+A leu 10 e vai escrever 11. Antes de A entregar o envelope, B escreve:
+[cliente B] redis> SET leituras:total 11
+OK
+
+[cliente A, mesma conexão] redis> MULTI
+[cliente A, mesma conexão] redis> SET leituras:total 11
+[cliente A, mesma conexão] redis> EXEC
+  respostas recebidas por A até agora:
+    OK
+    10
+    OK
+    QUEUED
+    (nil)
+
+O último EXEC respondeu (nil): o envelope foi DESCARTADO porque a chave vigiada
+mudou. A não sobrescreveu B; ele deve ler de novo e tentar outra vez:
+
+[cliente A, mesma conexão] redis> WATCH leituras:total
+[cliente A, mesma conexão] redis> GET leituras:total
+[cliente A, mesma conexão] redis> MULTI
+[cliente A, mesma conexão] redis> SET leituras:total 12
+[cliente A, mesma conexão] redis> EXEC
+  respostas recebidas por A até agora:
+    OK
+    11
+    OK
+    QUEUED
+    OK
+
+[cliente B] redis> GET leituras:total
+12
+
+Agora 12: nenhuma atualização foi perdida.
+
+==================================================================
+ FIM — snapshots da demonstração em /saida/tarefa3
+==================================================================

@@ -1,0 +1,336 @@
+
+==================================================================
+ 0. AMBIENTE
+==================================================================
+redis> INFO server   (trecho)
+redis_version:7.4.12
+redis_mode:standalone
+os:Linux 6.6.87.2-microsoft-standard-WSL2 x86_64
+process_id:1
+tcp_port:6379
+
+redis> CONFIG GET appendonly appendfsync save dir
+dir
+/data
+save
+60 1
+appendonly
+yes
+appendfsync
+everysec
+
+
+==================================================================
+ 1. ESTADO LIMPO (para a demonstração ser reproduzível)
+==================================================================
+redis> FLUSHALL
+OK
+
+redis> BGREWRITEAOF
+Background append only file rewriting started
+
+
+==================================================================
+ 2. A LEITURA COMO HASH (forma recomendada: 1 chave = 1 leitura)
+==================================================================
+redis> HSET leitura:A320:10h sensor A320 hora 10h temp 27.9
+3
+
+redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+27.9
+
+redis> TYPE leitura:A320:10h
+hash
+
+redis> OBJECT ENCODING leitura:A320:10h
+listpack
+
+redis> MEMORY USAGE leitura:A320:10h
+112
+
+
+==================================================================
+ 3. A MESMA INFORMAÇÃO COMO STRING (3 codificações possíveis)
+==================================================================
+redis> SET leitura:A320:10h:temp 27.9
+OK
+
+redis> OBJECT ENCODING leitura:A320:10h:temp
+embstr
+
+redis> MEMORY USAGE leitura:A320:10h:temp
+72
+
+redis> SET leituras:total 100
+OK
+
+redis> OBJECT ENCODING leituras:total
+int
+
+redis> SET leitura:A320:10h:json {"sensor":"A320","hora":"10h","temp":27.9,"unidade":"celsius"}
+OK
+
+redis> OBJECT ENCODING leitura:A320:10h:json
+raw
+
+redis> MEMORY USAGE leitura:A320:10h:json
+144
+
+
+==================================================================
+ 4. QUANDO O HASH MUDA DE listpack PARA hashtable
+==================================================================
+redis> CONFIG GET hash-max-listpack-entries hash-max-listpack-value
+hash-max-listpack-entries
+512
+hash-max-listpack-value
+64
+
+redis> COPY leitura:A320:10h leitura:A320:10h:com_obs
+1
+
+redis> HSET leitura:A320:10h:com_obs obs Leitura registrada pelo sensor A320 na ala norte durante o turno da manha, sem anomalias
+1
+
+redis> OBJECT ENCODING leitura:A320:10h
+listpack
+
+redis> OBJECT ENCODING leitura:A320:10h:com_obs
+hashtable
+
+redis> MEMORY USAGE leitura:A320:10h
+112
+
+redis> MEMORY USAGE leitura:A320:10h:com_obs
+408
+
+
+==================================================================
+ 5. MEMÓRIA DO SERVIDOR
+==================================================================
+redis> INFO memory   (trecho)
+used_memory:1359416
+used_memory_human:1.30M
+used_memory_overhead:949856
+used_memory_dataset:409560
+mem_allocator:jemalloc-5.3.0
+
+redis> DBSIZE
+5
+
+redis> MEMORY STATS
+peak.allocated
+1359544
+total.allocated
+1359296
+startup.allocated
+948648
+replication.backlog
+0
+clients.slaves
+0
+clients.normal
+0
+cluster.links
+0
+aof.buffer
+256
+lua.caches
+0
+functions.caches
+192
+db.0
+overhead.hashtable.main
+544
+overhead.hashtable.expires
+216
+overhead.db.hashtable.lut
+64
+overhead.db.hashtable.rehashing
+0
+overhead.total
+949856
+db.dict.rehashing.count
+0
+keys.count
+5
+keys.bytes-per-key
+81888
+dataset.bytes
+409440
+dataset.percentage
+99.7058334350586
+peak.percentage
+99.98175811767578
+allocator.allocated
+1993816
+allocator.active
+2363392
+allocator.resident
+6406144
+allocator.muzzy
+0
+allocator-fragmentation.ratio
+1.1961658000946045
+allocator-fragmentation.bytes
+293544
+allocator-rss.ratio
+2.7105720043182373
+allocator-rss.bytes
+4042752
+rss-overhead.ratio
+1.4526854753494263
+rss-overhead.bytes
+2899968
+fragmentation
+7.04940128326416
+fragmentation.bytes
+7985984
+
+
+==================================================================
+ 6. SALVANDO O 'QUADRO' NO DISCO (snapshot RDB)
+==================================================================
+redis> INFO persistence   (trecho)
+rdb_changes_since_last_save:8
+rdb_bgsave_in_progress:0
+rdb_last_save_time:1796238213
+rdb_last_bgsave_status:ok
+
+redis> BGSAVE
+Background saving started
+
+redis> INFO persistence   (trecho)
+rdb_changes_since_last_save:0
+rdb_last_save_time:1796238215
+rdb_last_bgsave_status:ok
+rdb_last_cow_size:425984
+
+$ ls -l /data /data/appendonlydir
+/data:
+total 0
+drwx------    1 redis    redis         4096 Dec  2 19:03 appendonlydir
+-rw-------    1 redis    redis          441 Dec  2 19:03 dump.rdb
+
+/data/appendonlydir:
+total 4
+-rw-------    1 redis    redis           89 Dec  2 19:03 appendonly.aof.12.base.rdb
+-rw-------    1 redis    redis          542 Dec  2 19:03 appendonly.aof.12.incr.aof
+-rw-------    1 redis    redis           92 Dec  2 19:03 appendonly.aof.manifest
+
+$ od -A d -c /data/dump.rdb    (bytes do snapshot; procure A320, 10h, 27.9)
+0000000   R   E   D   I   S   0   0   1   2 372  \t   r   e   d   i   s
+0000016   -   v   e   r 006   7   .   4   .   1   2 372  \n   r   e   d
+0000032   i   s   -   b   i   t   s 300   @ 372 005   c   t   i   m   e
+0000048 302 207   k 020   k 372  \b   u   s   e   d   -   m   e   m 302
+0000064 230 275 024  \0 372  \b   a   o   f   -   b   a   s   e 300  \0
+0000080 376  \0 373 005  \0 020 020   l   e   i   t   u   r   a   :   A
+0000096   3   2   0   :   1   0   h   ,   ,  \0  \0  \0 006  \0 206   s
+0000112   e   n   s   o   r  \a 204   A   3   2   0 005 204   h   o   r
+0000128   a 005 203   1   0   h 004 204   t   e   m   p 005 204   2   7
+0000144   .   9 005 377  \0 025   l   e   i   t   u   r   a   :   A   3
+0000160   2   0   :   1   0   h   :   j   s   o   n   >   {   "   s   e
+0000176   n   s   o   r   "   :   "   A   3   2   0   "   ,   "   h   o
+0000192   r   a   "   :   "   1   0   h   "   ,   "   t   e   m   p   "
+0000208   :   2   7   .   9   ,   "   u   n   i   d   a   d   e   "   :
+0000224   "   c   e   l   s   i   u   s   "   }  \0 016   l   e   i   t
+0000240   u   r   a   s   :   t   o   t   a   l 300   d  \0 025   l   e
+0000256   i   t   u   r   a   :   A   3   2   0   :   1   0   h   :   t
+0000272   e   m   p 004   2   7   .   9 004 030   l   e   i   t   u   r
+0000288   a   :   A   3   2   0   :   1   0   h   :   c   o   m   _   o
+0000304   b   s 004 003   o   b   s   @   X   L   e   i   t   u   r   a
+0000320       r   e   g   i   s   t   r   a   d   a       p   e   l   o
+0000336       s   e   n   s   o   r       A   3   2   0       n   a    
+0000352   a   l   a       n   o   r   t   e       d   u   r   a   n   t
+0000368   e       o       t   u   r   n   o       d   a       m   a   n
+0000384   h   a   ,       s   e   m       a   n   o   m   a   l   i   a
+0000400   s 004   t   e   m   p 004   2   7   .   9 004   h   o   r   a
+0000416 003   1   0   h 006   s   e   n   s   o   r 004   A   3   2   0
+0000432 377 235 033   N   k   ' 312   ~   H
+0000441
+
+
+==================================================================
+ 7. O LOG DE COMANDOS (AOF) — um pedido de cada vez, em ordem
+==================================================================
+redis> INFO persistence   (trecho)
+aof_enabled:1
+aof_rewrite_in_progress:0
+aof_last_write_status:ok
+aof_current_size:631
+aof_base_size:89
+
+$ cat /data/appendonlydir/appendonly.aof.manifest
+file appendonly.aof.12.base.rdb seq 12 type b
+file appendonly.aof.12.incr.aof seq 12 type i
+
+$ cat /data/appendonlydir/appendonly.aof.12.incr.aof    (formato RESP: *N = nº de argumentos, $N = tamanho em bytes)
+*2
+$6
+SELECT
+$1
+0
+*8
+$4
+HSET
+$16
+leitura:A320:10h
+$6
+sensor
+$4
+A320
+$4
+hora
+$3
+10h
+$4
+temp
+$4
+27.9
+*3
+$3
+SET
+$21
+leitura:A320:10h:temp
+$4
+27.9
+*3
+$3
+SET
+$14
+leituras:total
+$3
+100
+*3
+$3
+SET
+$21
+leitura:A320:10h:json
+$62
+{"sensor":"A320","hora":"10h","temp":27.9,"unidade":"celsius"}
+*3
+$4
+COPY
+$16
+leitura:A320:10h
+$24
+leitura:A320:10h:com_obs
+*4
+$4
+HSET
+$24
+leitura:A320:10h:com_obs
+$3
+obs
+$88
+Leitura registrada pelo sensor A320 na ala norte durante o turno da manha, sem anomalias
+
+
+==================================================================
+ FIM — saída salva em ./saida/tarefa1.txt
+==================================================================

@@ -1,0 +1,210 @@
+
+==================================================================
+ 0. SUBINDO O SERVIDOR (AOF ligado, RDB desligado)
+==================================================================
+redis> INFO server   (trecho)
+redis_version:7.4.12
+process_id:91
+run_id:435d2059d17e0c03d53533403fb300c3b8fc3c65
+tcp_port:6380
+
+redis> CONFIG GET appendonly appendfsync save appenddirname
+save
+
+appendfsync
+everysec
+appendonly
+yes
+appenddirname
+appendonlydir
+
+
+==================================================================
+ 1. QUAL LOG PROTEGE A ESCRITA? -> AOF (Append Only File)
+==================================================================
+redis> INFO persistence   (trecho)
+rdb_bgsave_in_progress:0
+aof_enabled:1
+
+$ cat /saida/tarefa2/appendonlydir/appendonly.aof.manifest
+file appendonly.aof.1.base.rdb seq 1 type b
+file appendonly.aof.1.incr.aof seq 1 type i
+
+$ ls -l /saida/tarefa2 /saida/tarefa2/appendonlydir
+/saida/tarefa2:
+total 4
+drwxr-xr-x    1 root     root          4096 Dec  2 19:03 appendonlydir
+-rw-r--r--    1 root     root           690 Dec  2 19:03 redis-processo1.log
+
+/saida/tarefa2/appendonlydir:
+total 0
+-rw-r--r--    1 root     root            89 Dec  2 19:03 appendonly.aof.1.base.rdb
+-rw-r--r--    1 root     root             0 Dec  2 19:03 appendonly.aof.1.incr.aof
+-rw-r--r--    1 root     root            88 Dec  2 19:03 appendonly.aof.manifest
+
+
+==================================================================
+ 2. O LOG CRESCENDO A CADA LOTE DE ESCRITAS
+==================================================================
+lote   DBSIZE     aof_current_size   bytes no .incr.aof  
+0      0          0                  0                   
+1      200        19807              19807               
+2      400        39807              39807               
+3      600        59807              59807               
+4      800        79807              79807               
+5      1000       99809              99809               
+
+redis> HSET leitura:A320:10h sensor A320 hora 10h temp 27.9
+3
+
+$ tail -n 18 /saida/tarefa2/appendonlydir/appendonly.aof.1.incr.aof    (últimos comandos no log, formato RESP)
+20.0
+*8
+$4
+HSET
+$16
+leitura:A320:10h
+$6
+sensor
+$4
+A320
+$4
+hora
+$3
+10h
+$4
+temp
+$4
+27.9
+
+
+==================================================================
+ 3. ESTADO ANTES DA QUEDA
+==================================================================
+redis> DBSIZE
+1001
+
+redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+27.9
+
+redis> HGETALL leitura:A320:h1000
+sensor
+A320
+hora
+h1000
+temp
+20.0
+
+redis> INFO persistence   (trecho)
+aof_last_write_status:ok
+aof_current_size:99907
+
+
+==================================================================
+ 4. DERRUBANDO O PROCESSO COM kill -9 (SIGKILL, sem desligamento limpo)
+==================================================================
+$ ps | grep redis-server
+   91 root      0:00 redis-server 127.0.0.1:6380
+
+$ kill -9 91
+Killed
+código de saída do processo: 137   (137 = 128 + 9 -> morto pelo sinal 9, SIGKILL)
+
+$ ps | grep redis-server    (nenhum processo)
+(vazio)
+
+redis> PING
+Could not connect to Redis at 127.0.0.1:6380: Connection refused
+
+$ tail -n 3 /saida/tarefa2/redis-processo1.log    (nenhuma mensagem de shutdown: o processo morreu sem aviso)
+91:M 02 Dec 2026 19:03:38.713 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+91:M 02 Dec 2026 19:03:38.725 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+91:M 02 Dec 2026 19:03:38.727 * Ready to accept connections tcp
+
+$ ls -l /saida/tarefa2 /saida/tarefa2/appendonlydir    (o log continua no disco; não existe dump.rdb)
+/saida/tarefa2:
+total 4
+drwxr-xr-x    1 root     root          4096 Dec  2 19:03 appendonlydir
+-rw-r--r--    1 root     root           690 Dec  2 19:03 redis-processo1.log
+
+/saida/tarefa2/appendonlydir:
+total 100
+-rw-r--r--    1 root     root            89 Dec  2 19:03 appendonly.aof.1.base.rdb
+-rw-r--r--    1 root     root         99907 Dec  2 19:03 appendonly.aof.1.incr.aof
+-rw-r--r--    1 root     root            88 Dec  2 19:03 appendonly.aof.manifest
+
+$ redis-check-aof /saida/tarefa2/appendonlydir/appendonly.aof.manifest    (integridade do log após a queda)
+Start checking Multi Part AOF
+Start to check BASE AOF (RDB format).
+[offset 0] Checking RDB file /saida/tarefa2/appendonlydir/appendonly.aof.1.base.rdb
+[offset 27] AUX FIELD redis-ver = '7.4.12'
+[offset 41] AUX FIELD redis-bits = '64'
+[offset 53] AUX FIELD ctime = '1796238218'
+[offset 68] AUX FIELD used-mem = '949024'
+[offset 80] AUX FIELD aof-base = '1'
+[offset 89] Checksum OK
+[offset 89] \o/ RDB looks OK! \o/
+[info] 0 keys read
+[info] 0 expires
+[info] 0 already expired
+[info] 0 subexpires
+RDB preamble is OK, proceeding with AOF tail...
+AOF analyzed: filename=appendonly.aof.1.base.rdb, size=89, ok_up_to=89, ok_up_to_line=1, diff=0
+BASE AOF appendonly.aof.1.base.rdb is valid
+Start to check INCR files.
+AOF analyzed: filename=appendonly.aof.1.incr.aof, size=99907, ok_up_to=99907, ok_up_to_line=17023, diff=0
+INCR AOF appendonly.aof.1.incr.aof is valid
+All AOF files and manifest are valid
+
+
+==================================================================
+ 5. RECUPERAÇÃO: NOVO PROCESSO REEXECUTA O AOF
+==================================================================
+redis> INFO server   (trecho)
+process_id:232
+run_id:d883fd475a99c08e019ac2b7a187b786aba8cdb7
+uptime_in_seconds:0
+
+$ grep do log do novo processo
+232:M 02 Dec 2026 19:03:46.605 * Reading RDB base file on AOF loading...
+232:M 02 Dec 2026 19:03:46.611 * Done loading RDB, keys loaded: 0, keys expired: 0.
+232:M 02 Dec 2026 19:03:46.613 * DB loaded from base file appendonly.aof.1.base.rdb: 0.009 seconds
+232:M 02 Dec 2026 19:03:46.627 * DB loaded from incr file appendonly.aof.1.incr.aof: 0.013 seconds
+232:M 02 Dec 2026 19:03:46.628 * DB loaded from append only file: 0.026 seconds
+232:M 02 Dec 2026 19:03:46.631 * Ready to accept connections tcp
+
+redis> DBSIZE
+1001
+
+redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+27.9
+
+redis> HGETALL leitura:A320:h1000
+sensor
+A320
+hora
+h1000
+temp
+20.0
+
+redis> INFO persistence   (trecho)
+aof_enabled:1
+aof_last_write_status:ok
+aof_current_size:99996
+
+Chaves antes do kill -9: 1001 | depois da recuperação: 1001
+RESULTADO: nenhuma escrita confirmada foi perdida.
+
+==================================================================
+ FIM — arquivos da demonstração em /saida/tarefa2
+==================================================================

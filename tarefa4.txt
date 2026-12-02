@@ -1,0 +1,121 @@
+
+==================================================================
+ 0. SUBINDO O SERVIDOR
+==================================================================
+redis> CONFIG GET appendonly auto-aof-rewrite-percentage maxmemory maxmemory-policy hz
+auto-aof-rewrite-percentage
+0
+maxmemory
+0
+appendonly
+yes
+maxmemory-policy
+noeviction
+hz
+10
+
+
+==================================================================
+ 1. SOBRESCREVER 10000 VEZES: A MEMÓRIA NÃO ACUMULA LIXO (nada a varrer)
+==================================================================
+redis> HSET leitura:A320:10h sensor A320 hora 10h temp 20.0
+3
+
+redis> HSET leitura:A320:10h temp 27.9
+0
+
+                                        ANTES         DEPOIS
+                                        -----         ------
+  chaves (DBSIZE)                           1              1
+  bytes da chave (MEMORY USAGE)            112            112
+  log AOF em disco (bytes)                298         570355
+
+Na memória continua 1 chave com 1 valor: cada HSET apagou o anterior no lugar.
+No log, porém, estão as 10000 versões antigas, uma por comando.
+
+
+==================================================================
+ 2. COMPACTAÇÃO DO LOG: BGREWRITEAOF  <-- SEÇÃO PRINCIPAL DA TAREFA
+==================================================================
+$ ls -l /saida/tarefa4/appendonlydir    (antes)
+total 640
+-rw-r--r--    1 root     root            89 Dec  2 19:03 appendonly.aof.1.base.rdb
+-rw-r--r--    1 root     root        570178 Dec  2 19:03 appendonly.aof.1.incr.aof
+-rw-r--r--    1 root     root            88 Dec  2 19:03 appendonly.aof.manifest
+
+redis> BGREWRITEAOF
+Background append only file rewriting started
+
+$ ls -l /saida/tarefa4/appendonlydir    (depois)
+total 0
+-rw-r--r--    1 root     root           157 Dec  2 19:03 appendonly.aof.2.base.rdb
+-rw-r--r--    1 root     root             0 Dec  2 19:03 appendonly.aof.2.incr.aof
+-rw-r--r--    1 root     root            88 Dec  2 19:03 appendonly.aof.manifest
+
+                                        ANTES         DEPOIS
+                                        -----         ------
+  log AOF em disco (bytes)             570355            245
+  reescritas (aof_rewrites)                 0              1
+  chaves (DBSIZE)                           1              1
+
+O log antigo (base + incr) foi substituído por uma foto do estado atual.
+As 10000 versões antigas sumiram; o dado atual continua intacto:
+redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+27.9
+
+
+==================================================================
+ 3. EXPIRAÇÃO (TTL): O SERVIDOR REMOVE O QUE VENCEU
+==================================================================
+redis> TTL leitura:A320:tmp1
+2
+
+Aguardando 3 s, SEM nenhum cliente acessar essas chaves...
+                                        ANTES         DEPOIS
+                                        -----         ------
+  chaves (DBSIZE)                        1001              1
+  chaves com TTL (expires)               1000              0
+  removidas (expired_keys)                  0           1000
+  RAM usada (used_memory)             1347536        1235696
+
+Quem removeu foi o ciclo ativo de expiração do servidor (roda 'hz' vezes por segundo).
+
+
+==================================================================
+ 4. EVICTION: SEM ESPAÇO, O SERVIDOR DESCARTA CHAVES
+==================================================================
+redis> CONFIG SET maxmemory 2284272
+OK
+
+redis> CONFIG SET maxmemory-policy allkeys-lru
+OK
+
+$ gravando 20000 leituras (~2-3 MB) num espaço de 1 MB
+                                        ANTES         DEPOIS
+                                        -----         ------
+  chaves gravadas                           -          20000
+  chaves (DBSIZE)                           1           5995
+  descartadas (evicted_keys)                0          14006
+  RAM usada (used_memory)             1260352        2284312
+  limite (maxmemory)                  2284272        2284272
+
+As chaves menos usadas recentemente (LRU) foram descartadas para caber no limite.
+
+
+==================================================================
+ 5. RESUMO: QUEM LIMPA O QUÊ NO REDIS
+==================================================================
+  MECANISMO          O QUE REMOVE                       QUANDO
+  VACUUM             não existe (sem versões antigas)   -
+  BGREWRITEAOF       versões antigas no log em disco    manual ou auto-aof-rewrite-*
+  Expiração (TTL)    chaves com prazo vencido           contínuo (hz) e ao acessar
+  Eviction           chaves pela política (LRU...)      ao atingir maxmemory
+
+==================================================================
+ FIM — arquivos da demonstração em /saida/tarefa4
+==================================================================

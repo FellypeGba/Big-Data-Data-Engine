@@ -1,0 +1,128 @@
+
+==================================================================
+ 0. SUBINDO O SERVIDOR
+==================================================================
+redis> CONFIG GET appendonly save auto-aof-rewrite-percentage
+auto-aof-rewrite-percentage
+0
+save
+
+appendonly
+yes
+
+
+==================================================================
+ 1. AMPLIFICAÇÃO DE ESCRITA: bytes gravados em disco por update
+==================================================================
+Alteração lógica: 1 campo (temp) passa a ter um valor novo de 4 bytes (ex.: 27.9).
+redis> HSET leitura:A320:10h sensor A320 hora 10h temp 20.0
+3
+
+(a) AOF: cada update é anexado ao log
+  updates executados                              10000
+  AOF antes (bytes)                                 298
+  AOF depois (bytes)                             570298
+  bytes gravados por update                        57.0
+  bytes alterados por update (lógico)                4
+  AMPLIFICAÇÃO DE ESCRITA (AOF)                 14.2x
+
+$ tail -n 14 do log (o que foi gravado no último update, formato RESP)
+leitura:A320:10h
+$4
+temp
+$4
+29.9
+*4
+$4
+HSET
+$16
+leitura:A320:10h
+$4
+temp
+$4
+20.0
+
+(b) RDB: para guardar a mesma mudança, o snapshot reescreve o banco inteiro
+redis> BGSAVE
+Background saving started
+
+redis> HSET leitura:A320:h1 temp 99.9
+0
+
+redis> BGSAVE
+Background saving started
+
+  chaves no banco                                  1001
+  dump.rdb gravado no BGSAVE (bytes)              64944
+  bytes alterados desde o BGSAVE anterior             4
+  AMPLIFICAÇÃO DE ESCRITA (RDB)              16236.0x
+
+O AOF paga ~57.0 bytes por update; o RDB paga o arquivo inteiro (64944 bytes) a cada foto.
+
+
+==================================================================
+ 2. AMPLIFICAÇÃO DE ESPAÇO: espaço usado / tamanho lógico dos dados
+==================================================================
+Tamanho lógico das 1000 leituras (chave + campos + valores): 42786 bytes
+
+redis> OBJECT ENCODING leitura:A320:h1
+listpack
+
+redis> MEMORY USAGE leitura:A320:h1
+112
+
+redis> BGSAVE
+Background saving started
+
+  dados lógicos                                  42786
+  RAM usada pelos dados (delta used_memory)       120256
+  AMPLIFICAÇÃO DE ESPAÇO — RAM                2.8x
+  dump.rdb em disco                               64881
+  AMPLIFICAÇÃO DE ESPAÇO — RDB                1.5x
+  AOF antes da compactação                      99986
+  AMPLIFICAÇÃO DE ESPAÇO — AOF (log)          2.3x
+  AOF depois do BGREWRITEAOF                      64969
+  AMPLIFICAÇÃO DE ESPAÇO — AOF compactado         1.5x
+
+
+==================================================================
+ 3. O PARÂMETRO QUE DESLOCA O REDIS: listpack (compacto) x hashtable (rápido)
+==================================================================
+Os mesmos dados, mudando só hash-max-listpack-entries (seta tracejada da Figura 1).
+  encoding padrão                             listpack
+  RAM com listpack                               120256
+  amplificação (listpack)                        2.8x
+  encoding forçado                           hashtable
+  RAM com hashtable                              283552
+  amplificação (hashtable)                       6.6x
+
+O listpack guarda os campos lado a lado (menos espaço, busca linear); a hashtable
+gasta ponteiros por campo (mais espaço, busca O(1)). É o parâmetro que troca M por R.
+
+
+==================================================================
+ 4. LEITURA: quantos bytes são lidos do DISCO por consulta?
+==================================================================
+  consultas HGET executadas                      100000
+  bytes lidos do disco (/proc/PID/io)                 0
+  páginas de disco lidas por consulta                0
+
+Sem E/S na leitura: o dado já está na RAM e o acesso é direto (O(1)).
+
+
+==================================================================
+ 5. POSICIONAMENTO NO TRIÂNGULO RUM
+==================================================================
+  VÉRTICE   O QUE MEDIMOS                             RESULTADO
+  R         bytes lidos do disco por consulta          0 (tudo em RAM, acesso direto)
+  U         bytes gravados por update (AOF)            57.0 B  (14.2x); só acrescenta, não lê antes
+  M         RAM / dados lógicos                        2.8x  (listpack)  |  6.6x  (hashtable)
+            dump.rdb / dados lógicos                   1.5x
+            AOF / dados lógicos                        2.3x  (antes da compactação)
+
+  Posição: perto do lado R-U, longe do vértice M. O Redis otimiza leitura e
+  atualização e paga em espaço (RAM + log + snapshot).
+
+==================================================================
+ FIM — arquivos da demonstração em /saida/tarefa5
+==================================================================

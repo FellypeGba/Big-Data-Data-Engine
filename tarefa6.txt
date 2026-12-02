@@ -1,0 +1,188 @@
+
+==================================================================
+ 0. SUBINDO O SERVIDOR
+==================================================================
+redis_version:7.4.12
+process_id:819
+tcp_port:6384
+
+Escolha desta tarefa: BUSCA TEXTUAL, com índice invertido em SET/ZSET (sem módulos).
+
+==================================================================
+ 1. OS DADOS: 20000 HASHES COM O PREFIXO leitura:  (AINDA SEM ÍNDICE)
+==================================================================
+redis> HSET leitura:A320:10h sensor A320 hora 10h temp 27.9 obs pico de temperatura detectado na ala norte
+4
+
+redis> DBSIZE
+20001
+
+redis> HGETALL leitura:A320:10h
+sensor
+A320
+hora
+10h
+temp
+27.9
+obs
+pico de temperatura detectado na ala norte
+
+Sem índice, buscar por 'turbulencia' não acha nada (o Redis não procura dentro de valores):
+redis> SINTERCARD 1 idx:t:turbulencia
+0
+
+
+==================================================================
+ 2. ONDE O ÍNDICE MORA?  <-- RESPONDE À 1ª PERGUNTA
+==================================================================
+Construindo o índice sobre os hashes que já existem (SCAN por prefixo leitura:*):
+redis> EVAL <backfill> 0
+20001
+
+O índice é feito de chaves comuns, no mesmo banco e na mesma RAM dos dados:
+  DBSIZE antes do índice                                 20001
+  DBSIZE depois do índice                                40058
+  chaves novas (termos + documentos + temp)               20057
+
+redis> TYPE idx:t:turbulencia
+set
+
+redis> SCARD idx:t:turbulencia
+800
+
+redis> MEMORY USAGE idx:t:turbulencia
+46712
+
+redis> TYPE idx:temp
+zset
+
+redis> SMEMBERS idx:doc:leitura:A320:10h
+pico
+de
+temperatura
+detectado
+na
+ala
+norte
+sensor:A320
+hora:10h
+
+O que cada estrutura guarda:
+redis> ZRANGEBYSCORE idx:temp 27.9 27.9 LIMIT 0 3
+leitura:A320:10179
+leitura:A320:10479
+leitura:A320:10779
+
+Quanto de RAM o índice custa:
+  termos distintos (chaves idx:t:*)                          55
+  listas invertidas idx:t:* (bytes)                     8753192
+  termos por documento idx:doc:* (bytes)                3154192
+  faixa numérica idx:temp (bytes)                      2314112
+  used_memory antes do índice (bytes)                  4649736
+  used_memory depois do índice (bytes)                16530104
+  RAM acrescentada pelo índice (bytes)                11880368
+  índice / dados (RAM)                                   2.56x
+
+
+==================================================================
+ 3. A BUSCA FUNCIONANDO (TEXTO + TAG + FAIXA NUMÉRICA)
+==================================================================
+Documentos com 'turbulencia' (AND com sensor A320):
+redis> SINTERCARD 1 idx:t:turbulencia
+800
+
+redis> SINTERCARD 2 idx:t:turbulencia idx:t:sensor:A320
+267
+
+Texto 'pico' AND 'detectado' AND sensor A320 (SINTER cruza as listas invertidas):
+redis> SINTER idx:t:pico idx:t:detectado idx:t:sensor:A320 idx:t:hora:10h
+leitura:A320:10h
+
+Faixa numérica de temperatura 27.9 a 27.9, cruzada com 'pico':
+redis> SINTER idx:t:pico tmp:faixa idx:t:sensor:A320
+WRONGTYPE Operation against a key holding the wrong kind of value
+
+
+A leitura do enunciado (A320, 10h, 27.9):
+redis> SINTER idx:t:sensor:A320 idx:t:hora:10h tmp:faixa
+WRONGTYPE Operation against a key holding the wrong kind of value
+
+
+
+==================================================================
+ 4. ATUALIZADO JUNTO COM O DADO? TESTE: GRAVE E BUSQUE IMEDIATAMENTE
+==================================================================
+(a) Gravação comum (só HSET), depois busca imediata:
+redis> HSET leitura:A320:novo1 sensor A320 hora 11h temp 28.1 obs sinal inedito zebra detectado
+4
+
+redis> HGET leitura:A320:novo1 obs
+sinal inedito zebra detectado
+redis> SINTERCARD 1 idx:t:zebra   (o dado existe, mas a busca não o vê)
+0
+
+(b) Gravação pelo script (dado + índice no mesmo passo atômico), depois busca imediata:
+redis> EVAL <grava> 1 leitura:A320:novo2 A320 11h 28.1 'sinal inedito zebra detectado'
+1
+redis> SINTERCARD 1 idx:t:zebra
+1
+
+(c) Repetindo 300 vezes, com um termo único em cada gravação:
+  gravações seguidas de busca imediata                    300
+  achadas com HSET comum                                      0
+  achadas com o script (dado + índice)                     300
+
+(d) ALTERAR o texto pelo script: o termo antigo sai do índice e o novo entra:
+  'zebra' (leitura:A320:novo2) antes                          1
+  (o 'zebra' restante é o de novo1, gravado sem script)
+  'zebra' depois da alteração                               0
+  'girafa' depois da alteração                              1
+
+(e) APAGAR pelo script: o documento sai do índice:
+  'girafa' antes do apagar                                    1
+  'girafa' depois do apagar                                   0
+
+(f) EXPIRAR (TTL): o servidor apaga o dado, mas NÃO conhece o índice:
+  'efemero' logo após gravar                                 1
+  'efemero' após 3 s (índice desatualizado)                 1
+  a chave ainda existe? (EXISTS)                              0
+A busca devolve uma chave que não existe mais. Limpeza pelo script:
+  'efemero' depois da limpeza                                 0
+
+
+==================================================================
+ 5. POR QUE VALE A MEMÓRIA: ÍNDICE x VARREDURA DE TODAS AS CHAVES
+==================================================================
+Mesma pergunta ('turbulencia' no sensor A320?) sobre ~20000 documentos, média de 20 execuções:
+  resposta pelo índice (SINTERCARD)                        267
+  índice — µs por consulta                            66.20
+  varredura de todas as chaves — µs por consulta       35226.35
+  varredura é mais lenta, vezes                         532.12
+  preço em RAM do índice (bytes)                     11880368
+
+
+==================================================================
+ 6. O ÍNDICE SOBREVIVE A UM REINÍCIO?
+==================================================================
+$ SHUTDOWN SAVE (grava dump.rdb) e novo redis-server
+-rw-r--r--    1 root     root       7854741 Dec  2 19:04 /saida/tarefa6/dump.rdb
+  DBSIZE antes / depois                           41259 / 41259
+  busca (turbulencia, A320) antes / depois            267 / 267
+O índice voltou junto com os dados, sem reconstrução: são chaves comuns dentro do dump.rdb.
+
+
+==================================================================
+ 7. RESUMO
+==================================================================
+  PERGUNTA                      RESPOSTA (com o medido acima)
+  Onde o índice mora?           Na RAM do próprio Redis, como chaves comuns (SET e ZSET) ao
+                                lado dos dados. Custou 11880368 bytes extras (2.56x os dados).
+                                Vai para o dump.rdb junto e volta no reinício.
+  Atualiza junto com o dado?    Só quando a aplicação faz isso: HSET comum -> 0/300 achadas;
+                                script Lua atômico (dado + índice) -> 300/300 achadas.
+                                Alterar e apagar pelo script atualizam o índice; um TTL não.
+  O que se ganha pela RAM?      A busca pelo índice é ~532.12 vezes mais rápida que varrer as chaves.
+
+==================================================================
+ FIM — arquivos da demonstração em /saida/tarefa6
+==================================================================
