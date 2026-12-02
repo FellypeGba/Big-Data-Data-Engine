@@ -37,6 +37,20 @@ docker compose run --rm tarefas
 
 Na primeira vez o Docker baixa a imagem. Depois ele sobe o servidor Redis, espera ficar saudável e executa em sequência os scripts `tarefa1.sh` a `tarefa6.sh` que estiverem presentes. A saída de cada script fica em `saida/tarefaN.txt`. Tarefas sem script são indicadas como pendentes e ignoradas; assim, novas tarefas podem ser adicionadas sem alterar o executor.
 
+Para executar somente uma tarefa, informe seu número com `TAREFA`. Por exemplo, a tarefa 2 sobe seu próprio Redis, então não precisa iniciar o serviço `redis`:
+
+```bash
+docker compose run --rm -e TAREFA=2 --no-deps tarefas
+```
+
+A tarefa 1 usa o serviço `redis`; para executá-la sozinha, mantenha as dependências habilitadas:
+
+```bash
+docker compose run --rm -e TAREFA=1 tarefas
+```
+
+Sem `TAREFA`, o executor continua rodando todas as tarefas em sequência.
+
 ## Outros comandos úteis
 
 ```bash

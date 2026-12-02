@@ -58,4 +58,13 @@ Cada documento de saida na pasta **saida** do repositório.
 | 5 | métricas de leitura, escrita e espaço | Posiciona o Redis no triângulo RUM: próximo ao lado R-U e distante do vértice M, pois otimiza leitura e atualização com custo de espaço |
 
 ## Tarefa 6
-A Fazer
+| Seção | Comandos/arquivos | O que evidencia |
+|---|---|---|
+| 0 | `INFO server`, `appendonly no`, `save ""` | Sobe uma instância própria do Redis para demonstrar busca textual com índice invertido em estruturas nativas, sem módulos |
+| 1 | `HSET`, `DBSIZE`, `HGETALL` | Cria os hashes sem índice; o Redis não busca palavras dentro dos valores e a consulta por termo não encontra resultados |
+| 2 | `SCAN`, `EVAL`, `SET`, `ZSET`, `MEMORY USAGE` | Constrói o índice invertido: `idx:t:*` relaciona termos a documentos, `idx:doc:*` guarda os termos por documento e `idx:temp` indexa temperaturas; mede o custo em RAM |
+| 3 | `SINTERCARD`, `SINTER`, `ZRANGESTORE`, `ZRANGEBYSCORE` | Demonstra buscas por termos e interseção de tags; a combinação da faixa numérica com `SINTER` falha com `WRONGTYPE`, pois a faixa é um `ZSET` e `SINTER` requer `SET`s |
+| 4 | `HSET`, `EVAL`, scripts Lua de gravação/remoção, `EXPIRE` | Mostra que `HSET` sozinho não atualiza o índice, enquanto o script Lua grava dado e índice atomicamente; alteração e remoção atualizam o índice, mas TTL pode deixar referências obsoletas |
+| 5 | `SINTERCARD`, `EVAL`, `INFO commandstats` | Compara busca pelo índice com varredura das chaves: no exemplo, 149,05 µs contra 34.734,30 µs (~233 vezes), ao custo de 11.852.680 bytes extras de RAM |
+| 6 | `SHUTDOWN SAVE`, `dump.rdb` | O índice, armazenado como chaves comuns do Redis, persiste no RDB e volta disponível após reiniciar o servidor |
+| 7 | resumo das medições | Reúne onde o índice mora, como é atualizado e o compromisso entre desempenho de busca e uso de memória |

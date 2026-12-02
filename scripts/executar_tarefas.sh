@@ -4,7 +4,23 @@ set -eu
 
 numeroMaximoTarefas=6
 
-for numero in $(seq 1 "$numeroMaximoTarefas"); do
+if [ -n "${TAREFA:-}" ]; then
+  case "$TAREFA" in
+    [1-"$numeroMaximoTarefas"])
+      numeroInicial=$TAREFA
+      numeroFinal=$TAREFA
+      ;;
+    *)
+      echo "TAREFA deve ser um número entre 1 e $numeroMaximoTarefas." >&2
+      exit 2
+      ;;
+  esac
+else
+  numeroInicial=1
+  numeroFinal=$numeroMaximoTarefas
+fi
+
+for numero in $(seq "$numeroInicial" "$numeroFinal"); do
   nome="tarefa${numero}"
   script="/scripts/${nome}.sh"
   saida="/saida/${nome}.txt"
